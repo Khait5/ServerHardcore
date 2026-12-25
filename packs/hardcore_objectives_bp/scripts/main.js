@@ -12,8 +12,10 @@ import {
   CommandPermissionLevel,
   CustomCommandParamType,
   CustomCommandStatus,
+  EntityTypes,
   EquipmentSlot,
   InputButton,
+  ItemTypes,
   Player,
   system,
   world
@@ -21,6 +23,7 @@ import {
 import {
   TOTAL_OBJECTIVES,
   checkEntityKillForStep,
+  collectAuditableTargets,
   evaluateObjectiveProgress,
   getCurrentObjective,
   getPhaseById
@@ -294,11 +297,73 @@ system.beforeEvents.startup.subscribe(({ customCommandRegistry }) => {
   );
 });
 
+function auditObjectivesAgainstEngine() {
+  const targets = collectAuditableTargets();
+  const checkedItems = new Set();
+  let okCount = 0;
+  let missingCount = 0;
+
+  const checkItem = (step, id) => {
+    const key = `${step}:${id}`;
+    if (checkedItems.has(key)) return;
+    checkedItems.add(key);
+    try {
+      if (ItemTypes.get(id)) {
+        okCount += 1;
+      } else {
+        missingCount += 1;
+        console.warn(`[HC_AUDIT_MISSING] kind=item step=${step} id=${id}`);
+      }
+    } catch {
+      missingCount += 1;
+      console.warn(`[HC_AUDIT_MISSING] kind=item_err step=${step} id=${id}`);
+    }
+  };
+
+  for (const t of targets.itemIds) checkItem(t.step, t.id);
+  for (const t of targets.sampleSuffixIds) checkItem(t.step, t.id);
+  for (const t of targets.samplePrefixIds) checkItem(t.step, t.id);
+
+  for (const t of targets.entityIds) {
+    try {
+      if (EntityTypes.get(t.id)) {
+        okCount += 1;
+      } else {
+        missingCount += 1;
+        console.warn(`[HC_AUDIT_MISSING] kind=entity step=${t.step} id=${t.id}`);
+      }
+    } catch {
+      missingCount += 1;
+      console.warn(`[HC_AUDIT_MISSING] kind=entity_err step=${t.step} id=${t.id}`);
+    }
+  }
+
+  for (const t of targets.dimensionIds) {
+    try {
+      if (world.getDimension(t.id)) {
+        okCount += 1;
+      } else {
+        missingCount += 1;
+        console.warn(`[HC_AUDIT_MISSING] kind=dimension step=${t.step} id=${t.id}`);
+      }
+    } catch {
+      missingCount += 1;
+      console.warn(`[HC_AUDIT_MISSING] kind=dimension_err step=${t.step} id=${t.id}`);
+    }
+  }
+
+  console.warn(
+    `[HC_AUDIT] objectives=${TOTAL_OBJECTIVES}/${TOTAL_OBJECTIVES} ok=${okCount} missing=${missingCount}`
+  );
+}
+
 // 2) Bucle principal sincronizado y detector de Doble Agacharse (SIN chat ni objetos)
 world.afterEvents.worldLoad.subscribe(() => {
   if (world.getDynamicProperty(PROP_STEP_INDEX) === undefined) {
     setStepIndex(0);
   }
+
+  auditObjectivesAgainstEngine();
 
   world.afterEvents.playerButtonInput.subscribe((event) => {
     if (event.button !== InputButton.Sneak || event.newButtonState !== ButtonState.Pressed) {

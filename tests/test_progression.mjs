@@ -105,7 +105,7 @@ const stepSnapshots = [
   {
     step: 4,
     fail: [{ items: { "minecraft:furnace": 1 } }],
-    pass: [{ items: { "minecraft:furnace": 1 } }, { items: { "minecraft:white_bed": 1 } }]
+    pass: [{ items: { "minecraft:furnace": 1 } }, { items: { "minecraft:bed": 1 } }]
   },
   {
     step: 5,
@@ -207,7 +207,7 @@ const stepSnapshots = [
   {
     step: 24,
     fail: [{ items: { "minecraft:white_wool": 10, "minecraft:golden_apple": 1 } }],
-    pass: [{ items: { "minecraft:white_wool": 10, "minecraft:black_wool": 6 } }, { items: { "minecraft:enchanted_golden_apple": 1 } }]
+    pass: [{ items: { "minecraft:white_wool": 10, "minecraft:wool": 6 } }, { items: { "minecraft:enchanted_golden_apple": 1 } }]
   },
   {
     step: 25,

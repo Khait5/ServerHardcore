@@ -151,11 +151,15 @@ const GOOD_FOOD_IDS = [
   "minecraft:cooked_porkchop",
   "minecraft:cooked_mutton",
   "minecraft:cooked_chicken",
+  "minecraft:cooked_rabbit",
   "minecraft:cooked_salmon",
   "minecraft:cooked_cod",
   "minecraft:baked_potato",
   "minecraft:bread",
-  "minecraft:golden_carrot"
+  "minecraft:pumpkin_pie",
+  "minecraft:golden_carrot",
+  "minecraft:golden_apple",
+  "minecraft:enchanted_golden_apple"
 ];
 
 export const OBJECTIVES = [
@@ -239,7 +243,7 @@ export const OBJECTIVES = [
       type: "items_all",
       requirements: [
         { label: "Carbón", itemIds: ["minecraft:coal", "minecraft:charcoal"], count: 8 },
-        { label: "Antorch", itemIds: ["minecraft:torch"], count: 8 }
+        { label: "Antorch", itemIds: ["minecraft:torch", "minecraft:soul_torch"], count: 8 }
       ]
     }
   },
@@ -260,7 +264,7 @@ export const OBJECTIVES = [
       type: "items_mixed",
       requirements: [
         { label: "Horno", itemIds: ["minecraft:furnace"], count: 1 },
-        { label: "Cama", suffix: "_bed", count: 1 }
+        { label: "Cama", itemIds: ["minecraft:bed"], suffix: "_bed", count: 1 }
       ]
     }
   },
@@ -512,9 +516,13 @@ export const OBJECTIVES = [
           label: "Prism",
           itemIds: [
             "minecraft:prismarine",
+            "minecraft:prismarine_bricks",
+            "minecraft:dark_prismarine",
             "minecraft:prismarine_shard",
             "minecraft:prismarine_crystals",
-            "minecraft:sea_lantern"
+            "minecraft:sea_lantern",
+            "minecraft:sponge",
+            "minecraft:wet_sponge"
           ],
           count: 1
         }
@@ -690,7 +698,7 @@ export const OBJECTIVES = [
     check: {
       type: "items_mixed",
       requirements: [
-        { label: "Lana", suffix: "_wool", count: 16 },
+        { label: "Lana", itemIds: ["minecraft:wool"], suffix: "_wool", count: 16 },
         {
           label: "ManzD",
           itemIds: [
@@ -723,7 +731,9 @@ export const OBJECTIVES = [
           itemIds: [
             "minecraft:echo_shard",
             "minecraft:sculk_catalyst",
-            "minecraft:sculk_sensor"
+            "minecraft:sculk_sensor",
+            "minecraft:calibrated_sculk_sensor",
+            "minecraft:sculk_shrieker"
           ],
           count: 1
         }
@@ -781,18 +791,11 @@ function aggregateItems(playersSnapshot) {
   return counts;
 }
 
-function countByIds(countsMap, itemIds) {
-  let total = 0;
-  for (const id of itemIds) {
-    total += countsMap.get(id) || 0;
-  }
-  return total;
-}
-
-function countBySuffix(countsMap, suffix) {
+function countRequirement(countsMap, req) {
+  const idSet = new Set(req.itemIds || []);
   let total = 0;
   for (const [id, amount] of countsMap.entries()) {
-    if (id.endsWith(suffix)) {
+    if (idSet.has(id) || (req.suffix && id.endsWith(req.suffix))) {
       total += amount;
     }
   }
@@ -808,6 +811,43 @@ function countByPrefix(countsMap, prefix, excludeIds = []) {
     }
   }
   return total;
+}
+
+export function collectAuditableTargets() {
+  const itemIds = [];
+  const entityIds = [];
+  const dimensionIds = [];
+
+  for (const obj of OBJECTIVES) {
+    const check = obj.check;
+    if (check.requirements) {
+      for (const req of check.requirements) {
+        for (const id of req.itemIds || []) {
+          itemIds.push({ step: obj.index + 1, id });
+        }
+      }
+    }
+    if (check.type === "kill_entity" && check.entityId) {
+      entityIds.push({ step: obj.index + 1, id: check.entityId });
+    }
+    if (check.dimensionId) {
+      dimensionIds.push({ step: obj.index + 1, id: check.dimensionId });
+    }
+  }
+
+  return {
+    itemIds,
+    sampleSuffixIds: [
+      { step: 5, id: "minecraft:bed" },
+      { step: 25, id: "minecraft:white_wool" }
+    ],
+    samplePrefixIds: [
+      { step: 23, id: "minecraft:netherite_ingot" },
+      { step: 23, id: "minecraft:netherite_chestplate" }
+    ],
+    entityIds,
+    dimensionIds
+  };
 }
 
 export function evaluateObjectiveProgress(objective, playersSnapshot) {
@@ -829,9 +869,7 @@ export function evaluateObjectiveProgress(objective, playersSnapshot) {
     let allDone = true;
 
     for (const req of check.requirements) {
-      const current = req.suffix
-        ? countBySuffix(counts, req.suffix)
-        : countByIds(counts, req.itemIds || []);
+      const current = countRequirement(counts, req);
       const capped = Math.min(current, req.count);
       const reqRatio = req.count > 0 ? capped / req.count : 1;
       ratioSum += reqRatio;
