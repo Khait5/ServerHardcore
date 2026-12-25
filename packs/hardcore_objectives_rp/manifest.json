@@ -1,0 +1,23 @@
+{
+  "format_version": 2,
+  "metadata": {
+    "authors": [
+      "ServerHardcore"
+    ],
+    "product_type": "addon"
+  },
+  "header": {
+    "name": "Hardcore 4 Bosses - Interfaz HUD RP",
+    "description": "Panel visual HUD en tiempo real e iconos pixel-art para los 4 Bosses Hardcore (100% Vanilla).",
+    "uuid": "a1b2c3d4-4e5f-4a6b-8c7d-200000000001",
+    "version": [1, 0, 4],
+    "min_engine_version": [1, 21, 90]
+  },
+  "modules": [
+    {
+      "type": "resources",
+      "uuid": "a1b2c3d4-4e5f-4a6b-8c7d-200000000002",
+      "version": [1, 0, 4]
+    }
+  ]
+}

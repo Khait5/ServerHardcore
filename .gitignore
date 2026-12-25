@@ -1,0 +1,6 @@
+# Servidores locales y archivos temporales
+server/
+test_server_windows/
+backups/
+*.zip
+*.bak

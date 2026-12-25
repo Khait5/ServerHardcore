@@ -1,0 +1,35 @@
+{
+  "format_version": 2,
+  "metadata": {
+    "authors": [
+      "ServerHardcore"
+    ],
+    "product_type": "addon"
+  },
+  "header": {
+    "name": "Hardcore 4 Bosses - Objetivos BP",
+    "description": "Seguimiento secuencial 1 a 1 de los 4 Bosses Hardcore (100% Vanilla y compatible con Logros).",
+    "uuid": "a1b2c3d4-4e5f-4a6b-8c7d-100000000001",
+    "version": [1, 0, 0],
+    "min_engine_version": [1, 21, 90]
+  },
+  "modules": [
+    {
+      "type": "script",
+      "language": "javascript",
+      "uuid": "a1b2c3d4-4e5f-4a6b-8c7d-100000000002",
+      "version": [1, 0, 0],
+      "entry": "scripts/main.js"
+    }
+  ],
+  "dependencies": [
+    {
+      "module_name": "@minecraft/server",
+      "version": "2.1.0"
+    },
+    {
+      "uuid": "a1b2c3d4-4e5f-4a6b-8c7d-200000000001",
+      "version": [1, 0, 4]
+    }
+  ]
+}

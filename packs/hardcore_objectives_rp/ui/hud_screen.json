@@ -1,0 +1,117 @@
+{
+  "namespace": "hud",
+
+  "hud_title_text": {
+    "modifications": [
+      {
+        "array_name": "bindings",
+        "operation": "insert_front",
+        "value": [
+          {
+            "binding_name": "#hud_title_text_string"
+          },
+          {
+            "binding_type": "view",
+            "source_property_name": "((#hud_title_text_string - 'hc_hud:') = #hud_title_text_string)",
+            "target_property_name": "#visible"
+          }
+        ]
+      }
+    ]
+  },
+
+  "hc_data_listener": {
+    "type": "panel",
+    "size": [0, 0],
+    "property_bag": {
+      "#preserved_text": ""
+    },
+    "bindings": [
+      {
+        "binding_name": "#hud_title_text_string"
+      },
+      {
+        "binding_name": "#hud_title_text_string",
+        "binding_name_override": "#preserved_text",
+        "binding_condition": "visibility_changed"
+      },
+      {
+        "binding_type": "view",
+        "source_property_name": "(not (#hud_title_text_string = #preserved_text) and not ((#hud_title_text_string - 'hc_hud:') = #hud_title_text_string))",
+        "target_property_name": "#visible"
+      }
+    ]
+  },
+
+  "hardcore_objectives_panel": {
+    "type": "panel",
+    "size": [152, "100%c"],
+    "anchor_from": "top_right",
+    "anchor_to": "top_right",
+    "offset": [-4, 4],
+    "layer": 25,
+    "controls": [
+      {
+        "hc_data_control@hud.hc_data_listener": {}
+      },
+      {
+        "hc_bg": {
+          "type": "image",
+          "texture": "textures/ui/hc_hud_bg",
+          "size": [152, "100%cm + 10px"],
+          "clips_children": true,
+          "alpha": 0.82,
+          "layer": 1,
+          "bindings": [
+            {
+              "binding_type": "view",
+              "source_control_name": "hc_data_control",
+              "source_property_name": "(not ((#preserved_text - 'hc_hud:') = '') and not (#preserved_text = ''))",
+              "target_property_name": "#visible"
+            }
+          ],
+          "controls": [
+            {
+              "hc_objective_label": {
+                "type": "label",
+                "text": "#text",
+                "size": [136, "default"],
+                "color": [1.0, 1.0, 1.0],
+                "shadow": true,
+                "font_type": "default",
+                "font_scale_factor": 0.62,
+                "line_padding": 0.5,
+                "anchor_from": "top_left",
+                "anchor_to": "top_left",
+                "offset": [8, 5],
+                "layer": 2,
+                "bindings": [
+                  {
+                    "binding_type": "view",
+                    "source_control_name": "hc_data_control",
+                    "source_property_name": "(#preserved_text - 'hc_hud:')",
+                    "target_property_name": "#text"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+
+  "root_panel": {
+    "modifications": [
+      {
+        "array_name": "controls",
+        "operation": "insert_front",
+        "value": [
+          {
+            "hardcore_objectives_hud@hud.hardcore_objectives_panel": {}
+          }
+        ]
+      }
+    ]
+  }
+}

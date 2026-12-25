@@ -1,0 +1,17 @@
+[Unit]
+Description=Minecraft Bedrock Dedicated Server - Hardcore 4 Bosses (Auto-Reset)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/ServerHardcore
+ExecStart=/usr/bin/python3 /home/ubuntu/ServerHardcore/scripts/hardcore_watchdog.py --server-dir /home/ubuntu/ServerHardcore/server --world-name HardcoreWorld --world-config-dir /home/ubuntu/ServerHardcore/world_config --backups-dir /home/ubuntu/ServerHardcore/backups/fallen_runs
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
