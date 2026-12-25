@@ -172,7 +172,7 @@ const stepSnapshots = [
   },
   {
     step: 16,
-    fail: [{ items: { "minecraft:sponge": 1 } }],
+    fail: [{ items: { "minecraft:cobblestone": 1 } }],
     pass: [{ items: { "minecraft:sea_lantern": 1 } }]
   },
   { step: 17, kill: "minecraft:elder_guardian" },
