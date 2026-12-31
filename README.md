@@ -18,6 +18,7 @@ Configuración completa, lista para desplegar en **Ubuntu**, de un **Minecraft B
 | :--- | :--- |
 | `setup_ubuntu.sh` | Instala dependencias, descarga la **última versión oficial Linux** de Mojang, instala los packs, genera el mundo inicial y activa Hardcore nativo (`IsHardcore=1`). |
 | `start_server.sh` | Lanza el servidor bajo el watchdog Hardcore (`--screen` y `--no-reset` opcionales). |
+| `deploy_ubuntu.sh` | **Actualización automática en 1 comando**: detiene `screen`, configura `core.fileMode false`, hace `git pull`, aplica `chmod +x`, ejecuta `./update_server.sh` *(o `./update_packs.sh` con `--packs-only`)* y arranca `./start_server.sh --screen`. |
 | `update_packs.sh` | **Actualización segura de interfaz/packs**: actualiza BP, RP y el contador histórico de muertes **sin tocar ni borrar tu mundo actual**. |
 | `update_server.sh` | Respalda tu mundo y actualiza los binarios del servidor a la última versión sin perder progreso. |
 | `scripts/enable_hardcore.py` | Editor/verificador NBT Little-Endian nativo para `level.dat`. Activa `IsHardcore=1`, `Difficulty=3`, `GameType=0`, `commandsEnabled=0`, `cheatsEnabled=0` y verifica Logros. |
@@ -25,7 +26,7 @@ Configuración completa, lista para desplegar en **Ubuntu**, de un **Minecraft B
 | `server.properties` | Ajustes Vanilla Hardcore (`gamemode=survival`, `difficulty=hard`, `allow-cheats=false`, `texturepack-required=true`, `content-log-console-output-enabled=true`). |
 | `systemd/bedrock-hardcore.service` | Unidad `systemd` lista para dejar el servidor corriendo 24/7 en Ubuntu con auto-reset. |
 | `packs/hardcore_objectives_bp/` | **Behavior Pack** (Script API v2.1.0 estable, sin Beta APIs, sin trucos). |
-| `packs/hardcore_objectives_rp/` | **Resource Pack v1.0.5** (panel fijo `152px`, fuente `0.62`, `clips_children: true` y fuente pixel-art `font/glyph_E0.png` con iconos de minerales, calavera y reloj). |
+| `packs/hardcore_objectives_rp/` | **Resource Pack v1.0.6** (panel fijo `152px`, fuente `0.62`, `clips_children: true` y fuente pixel-art `font/glyph_E0.png` con siluetas clásicas de minerales, calavera y reloj). |
 | `world_config/` | Vinculación automática de `world_behavior_packs.json` y `world_resource_packs.json`. |
 | `tests/` | Suite automatizada (`test_enable_hardcore.py`, `test_watchdog.py`, `test_progression.mjs`, `validate_project.py`). |
 
@@ -110,15 +111,17 @@ sudo journalctl -u bedrock-hardcore -f
 
 ---
 
-## Actualizar solo la interfaz en Ubuntu (SIN borrar el mundo)
+## Actualizar en Ubuntu en 1 comando (SIN borrar el mundo)
 
 ```bash
-git pull
-chmod +x update_packs.sh
-# Detén el servidor, actualiza packs y vuelve a arrancar:
-sudo systemctl stop bedrock-hardcore   # o 'stop' en screen
-./update_packs.sh
-sudo systemctl start bedrock-hardcore  # o ./start_server.sh --screen
+cd ~/ServerHardcore
+chmod +x deploy_ubuntu.sh
+
+# Actualiza repo + servidor + packs y arranca en screen (conservando tu mundo):
+./deploy_ubuntu.sh
+
+# O si solo quieres actualizar la interfaz/packs sin volver a bajar el binario de Mojang:
+./deploy_ubuntu.sh --packs-only
 ```
 
 ---
