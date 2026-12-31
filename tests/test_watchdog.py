@@ -58,10 +58,36 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         server_dir = tmp_path / "server"
-        server_dir.mkdir()
-        backups_dir = tmp_path / "backups"
+        bp_scripts = server_dir / "behavior_packs" / "hardcore_objectives_bp" / "scripts"
+        bp_scripts.mkdir(parents=True)
+        backups_dir = tmp_path / "backups" / "fallen_runs"
+        # Simular 3 partidas caídas históricas ya existentes desde la instalación
+        for i in range(1, 4):
+            (backups_dir / f"HardcoreWorld_2026122{i}_120000_Jugador{i}").mkdir(parents=True)
         mock_path = tmp_path / "mock_server.py"
         mock_path.write_text(MOCK_SERVER, encoding="utf-8")
+
+        # 0. --sync-stats-only debe detectar los 3 reinicios históricos y escribir serverStats.js
+        res_sync = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "hardcore_watchdog.py"),
+                "--sync-stats-only",
+                "--server-dir",
+                str(server_dir),
+                "--world-name",
+                "HardcoreWorld",
+                "--backups-dir",
+                str(backups_dir),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        assert res_sync.returncode == 0, f"--sync-stats-only falló: {res_sync.stderr}"
+        stats_js = bp_scripts / "serverStats.js"
+        assert "SERVER_RESETS = 3;" in stats_js.read_text(encoding="utf-8")
 
         res = subprocess.run(
             [
@@ -98,10 +124,14 @@ def main() -> int:
         assert len(archived) == 1, f"Se esperaba 1 mundo archivado, se hallaron: {archived}"
         assert (archived[0] / "level.dat").is_file(), "El respaldo debe contener level.dat"
 
-        # 2. En el stdout debe aparecer la detección de muerte y el respaldo
+        # 2. En el stdout debe aparecer la detección de muerte y el conteo actualizado (3 -> 4)
         assert "MUERTE HARDCORE detectada (Steve)" in res.stdout
         assert "Respaldando mundo caído" in res.stdout
+        assert "Contador histórico actualizado: 4" in res.stdout
         assert "Límite de resets alcanzado (1)" in res.stdout
+        assert "SERVER_RESETS = 4;" in stats_js.read_text(encoding="utf-8")
+        stats_json = tmp_path / "backups" / "hardcore_stats.json"
+        assert stats_json.is_file() and '"resets": 4' in stats_json.read_text(encoding="utf-8")
 
         # 3. Al re-arrancar con el mismo mock, el watchdog debe generar mundo nuevo con IsHardcore=1
         res2 = subprocess.run(

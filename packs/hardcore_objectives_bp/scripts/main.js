@@ -1,8 +1,8 @@
 // Script principal del servidor Hardcore 4 Bosses (Bedrock Script API v2.1.0 estable).
 // - Early-execution compliant (no accede a world en scope raíz).
 // - 100% compatible con Logros (sin Beta APIs, cheatsRequired: false).
-// - 100% mecánicas Vanilla (solo lectura de progreso + Panel superpuesto visual).
-// - Progreso 100% sincronizado entre todos los jugadores conectados.
+// - Progreso sincronizado en equipo + tiempo de juego activo + muertes históricas.
+// - Coordenadas XYZ en ambos paneles; iconos pixel-art de minerales en panel ampliado.
 // - Auto-reset Hardcore: si muere un jugador, emite [HC_RESET_TRIGGER] al watchdog.
 // - Control SIN chat ni objetos: 2x Agacharse (doble Shift rápido) cicla:
 //     compact -> expanded -> hidden -> compact.
@@ -36,9 +36,11 @@ import {
   formatHudTitleCommand,
   getNextHudMode
 } from "./hudFormatter.js";
+import { SERVER_RESETS } from "./serverStats.js";
 
 const PROP_STEP_INDEX = "hc_step_index";
 const PROP_HUD_MODE = "hc_hud_mode";
+const PROP_PLAYTIME = "hc_playtime_seconds";
 
 const EQUIPMENT_SLOTS = [
   EquipmentSlot.Head,
@@ -51,10 +53,14 @@ const EQUIPMENT_SLOTS = [
 const lastPayloadByPlayer = new Map();
 const sneakStateByPlayer = new Map();
 
+let playtimeSeconds = 0;
+let playtimeSaveCounter = 0;
+let tickHalfSecond = 0;
 let hudRefreshCounter = 0;
 let celebrationTicksLeft = 0;
 let celebrationText = "";
 let resetTriggered = false;
+let lastProgressInfo = { completed: false, progressText: "En progreso", ratio: 0 };
 
 function getCurrentDayNumber() {
   try {
@@ -77,6 +83,22 @@ function setStepIndex(nextIndex) {
   world.setDynamicProperty(PROP_STEP_INDEX, clamped);
 }
 
+function loadPlaytime() {
+  const value = world.getDynamicProperty(PROP_PLAYTIME);
+  if (typeof value !== "number" || Number.isNaN(value) || value < 0) {
+    return 0;
+  }
+  return Math.floor(value);
+}
+
+function savePlaytime() {
+  try {
+    world.setDynamicProperty(PROP_PLAYTIME, playtimeSeconds);
+  } catch {
+    // Ignorar si el mundo está cerrando
+  }
+}
+
 function getPlayerHudMode(player) {
   const mode = player.getDynamicProperty(PROP_HUD_MODE);
   if (HUD_MODES.includes(mode)) {
@@ -91,6 +113,23 @@ function setPlayerHudMode(player, mode) {
   if (HUD_MODES.includes(mode)) {
     player.setDynamicProperty(PROP_HUD_MODE, mode);
   }
+}
+
+function getPlayerCoords(player) {
+  try {
+    const loc = player.location;
+    if (loc && typeof loc.x === "number" && typeof loc.y === "number" && typeof loc.z === "number") {
+      return {
+        x: Math.floor(loc.x),
+        y: Math.floor(loc.y),
+        z: Math.floor(loc.z),
+        dimensionId: player.dimension?.id || "minecraft:overworld"
+      };
+    }
+  } catch {
+    // Ignorar si el jugador está en transición de dimensión
+  }
+  return null;
 }
 
 function collectPlayersSnapshot() {
@@ -136,13 +175,18 @@ function pushHudToPlayer(player, stepIndex, progressInfo, force = false) {
     return;
   }
   const mode = getPlayerHudMode(player);
-  const dayNumber = getCurrentDayNumber();
+  const hudStats = {
+    dayNumber: getCurrentDayNumber(),
+    playtimeSeconds,
+    resetsCount: SERVER_RESETS,
+    coords: getPlayerCoords(player)
+  };
   const payload = formatHudTitleCommand(
     stepIndex,
     progressInfo,
     celebrationText,
     mode,
-    dayNumber
+    hudStats
   );
   const prev = lastPayloadByPlayer.get(player.id);
 
@@ -178,6 +222,7 @@ function cyclePlayerPanel(player, nextModeOverride = undefined) {
     getCurrentObjective(stepIndex),
     collectPlayersSnapshot()
   );
+  lastProgressInfo = progressInfo;
   pushHudToPlayer(player, stepIndex, progressInfo, true);
 
   let pitch = 1.0;
@@ -235,12 +280,13 @@ function completeCurrentObjective(completedObj, killerName = "") {
     );
   } else {
     world.sendMessage(
-      "§6§l★ ¡VICTORIA HARDCORE! ★ §aTodos los 4 Bosses y 20 objetivos completados en orden 1 a 1."
+      "§6§l★ ¡VICTORIA HARDCORE! ★ §aTodos los 4 Bosses y 27 objetivos completados en orden 1 a 1."
     );
   }
 
   celebrationTicksLeft = 3;
-  broadcastHud(nextIndex, { completed: false, progressText: "", ratio: 0 }, true);
+  lastProgressInfo = { completed: false, progressText: "", ratio: 0 };
+  broadcastHud(nextIndex, lastProgressInfo, true);
 }
 
 // 1) Comandos de respaldo opcionales (sin colisión con comandos vanilla)
@@ -357,11 +403,12 @@ function auditObjectivesAgainstEngine() {
   );
 }
 
-// 2) Bucle principal sincronizado y detector de Doble Agacharse (SIN chat ni objetos)
+// 2) Bucle principal sincronizado, tiempo de juego activo y detector de Doble Agacharse
 world.afterEvents.worldLoad.subscribe(() => {
   if (world.getDynamicProperty(PROP_STEP_INDEX) === undefined) {
     setStepIndex(0);
   }
+  playtimeSeconds = loadPlaytime();
 
   auditObjectivesAgainstEngine();
 
@@ -379,6 +426,8 @@ world.afterEvents.worldLoad.subscribe(() => {
     }
   });
 
+  // Cada 10 ticks (0.5s): refresca coordenadas XYZ fluidamente.
+  // Cada 20 ticks (1.0s): evalúa objetivos y suma +1s de tiempo de juego si hay jugadores.
   system.runInterval(() => {
     if (resetTriggered) {
       return;
@@ -388,34 +437,52 @@ world.afterEvents.worldLoad.subscribe(() => {
       return;
     }
 
+    tickHalfSecond = (tickHalfSecond + 1) % 2;
     const stepIndex = getStepIndex();
     const current = getCurrentObjective(stepIndex);
 
-    if (celebrationTicksLeft > 0) {
-      celebrationTicksLeft -= 1;
-      if (celebrationTicksLeft === 0) {
-        celebrationText = "";
-        const nextProgress = evaluateObjectiveProgress(current, collectPlayersSnapshot());
-        broadcastHud(stepIndex, nextProgress, true);
+    if (tickHalfSecond === 0) {
+      // Tiempo de juego activo (solo cuenta con jugadores conectados)
+      playtimeSeconds += 1;
+      playtimeSaveCounter += 1;
+      if (playtimeSaveCounter >= 5) {
+        playtimeSaveCounter = 0;
+        savePlaytime();
       }
+
+      if (celebrationTicksLeft > 0) {
+        celebrationTicksLeft -= 1;
+        if (celebrationTicksLeft === 0) {
+          celebrationText = "";
+          lastProgressInfo = evaluateObjectiveProgress(current, collectPlayersSnapshot());
+          broadcastHud(stepIndex, lastProgressInfo, true);
+        }
+        return;
+      }
+
+      const snapshot = collectPlayersSnapshot();
+      const progressInfo = evaluateObjectiveProgress(current, snapshot);
+      lastProgressInfo = progressInfo;
+
+      if (current && progressInfo.completed && current.check.type !== "kill_entity") {
+        completeCurrentObjective(current);
+        return;
+      }
+
+      hudRefreshCounter += 1;
+      const forceRefresh = hudRefreshCounter >= 5;
+      if (forceRefresh) {
+        hudRefreshCounter = 0;
+      }
+      broadcastHud(stepIndex, progressInfo, forceRefresh);
       return;
     }
 
-    const snapshot = collectPlayersSnapshot();
-    const progressInfo = evaluateObjectiveProgress(current, snapshot);
-
-    if (current && progressInfo.completed && current.check.type !== "kill_entity") {
-      completeCurrentObjective(current);
-      return;
+    // Medio segundo: solo actualizar si cambiaron coordenadas XYZ / altura Y
+    if (celebrationTicksLeft === 0) {
+      broadcastHud(stepIndex, lastProgressInfo, false);
     }
-
-    hudRefreshCounter += 1;
-    const forceRefresh = hudRefreshCounter >= 5;
-    if (forceRefresh) {
-      hudRefreshCounter = 0;
-    }
-    broadcastHud(stepIndex, progressInfo, forceRefresh);
-  }, 20);
+  }, 10);
 });
 
 // 3) Auto-reset Hardcore si muere cualquier jugador + detección estricta de Bosses
@@ -430,12 +497,14 @@ world.afterEvents.entityDie.subscribe((event) => {
       return;
     }
     resetTriggered = true;
+    savePlaytime();
     const deadName = deadEntity.name || "Jugador";
     const dayNumber = getCurrentDayNumber();
-    const deathPayload = `${HUD_TITLE_PREFIX}${formatDeathResetPayload(deadName, dayNumber)}`;
+    const totalResets = SERVER_RESETS + 1;
+    const deathPayload = `${HUD_TITLE_PREFIX}${formatDeathResetPayload(deadName, dayNumber, totalResets)}`;
 
     world.sendMessage(
-      `§4§l☠ ¡MUERTE HARDCORE! §c${deadName} ha muerto en el Día ${dayNumber}. §7El servidor reiniciará el mundo en 5s...`
+      `§4§l☠ ¡MUERTE HARDCORE! §c${deadName} ha muerto en el Día ${dayNumber}. §7Muertes totales: ${totalResets}. Reiniciando en 5s...`
     );
 
     for (const player of world.getAllPlayers()) {
@@ -451,7 +520,6 @@ world.afterEvents.entityDie.subscribe((event) => {
       }
     }
 
-    // Señal leída por scripts/hardcore_watchdog.py en la consola del servidor
     console.warn(`[HC_RESET_TRIGGER] player=${deadName}`);
     return;
   }
@@ -479,9 +547,10 @@ world.afterEvents.playerSpawn.subscribe((event) => {
   const stepIndex = getStepIndex();
   const current = getCurrentObjective(stepIndex);
   const progressInfo = evaluateObjectiveProgress(current, collectPlayersSnapshot());
+  lastProgressInfo = progressInfo;
 
   player.sendMessage(
-    "§c§l[HARDCORE] §r§7Objetivos compartidos · §aLogros Activos§7 · §e2x Shift §7para expandir/ocultar. Si muere 1 jugador, el mundo se reinicia."
+    `§c§l[HARDCORE] §r§7Objetivos compartidos · §aLogros Activos§7 · §e2x Shift §7(expandir/ocultar) · §cMuertes: ${SERVER_RESETS}`
   );
   system.runTimeout(() => {
     try {
@@ -493,6 +562,7 @@ world.afterEvents.playerSpawn.subscribe((event) => {
 });
 
 world.afterEvents.playerLeave.subscribe((event) => {
+  savePlaytime();
   lastPayloadByPlayer.delete(event.playerId);
   sneakStateByPlayer.delete(event.playerId);
 });

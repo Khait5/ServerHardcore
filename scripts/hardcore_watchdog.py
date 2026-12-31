@@ -14,6 +14,7 @@ Funciones:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -150,6 +151,57 @@ def archive_and_wipe_world(
     return dest
 
 
+def count_fallen_backups(backups_dir: Path) -> int:
+    if not backups_dir.is_dir():
+        return 0
+    return sum(1 for entry in backups_dir.iterdir() if entry.is_dir())
+
+
+def sync_resets_counter(
+    server_dir: Path, backups_dir: Path, increment: bool = False
+) -> int:
+    """Sincroniza el contador histórico de muertes/reinicios en JSON y serverStats.js.
+
+    Cuenta carpetas existentes en `backups/fallen_runs/` y conserva el máximo con
+    `backups/hardcore_stats.json` para recuperar muertes ocurridas desde la instalación
+    y no perder jamás el total aunque se limpien respaldos antiguos.
+    """
+    stats_file = backups_dir.parent / "hardcore_stats.json"
+    saved_resets = 0
+    if stats_file.is_file():
+        try:
+            data = json.loads(stats_file.read_text(encoding="utf-8"))
+            saved_resets = max(0, int(data.get("resets", 0)))
+        except Exception:
+            saved_resets = 0
+
+    archived_count = count_fallen_backups(backups_dir)
+    if increment:
+        total = max(saved_resets + 1, archived_count)
+    else:
+        total = max(saved_resets, archived_count)
+
+    stats_file.parent.mkdir(parents=True, exist_ok=True)
+    stats_file.write_text(
+        json.dumps({"resets": total}, indent=2) + "\n", encoding="utf-8"
+    )
+
+    stats_js = (
+        server_dir
+        / "behavior_packs"
+        / "hardcore_objectives_bp"
+        / "scripts"
+        / "serverStats.js"
+    )
+    if stats_js.parent.is_dir():
+        stats_js.write_text(
+            "// Generado automáticamente por scripts/hardcore_watchdog.py\n"
+            f"export const SERVER_RESETS = {total};\n",
+            encoding="utf-8",
+        )
+    return total
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Ejecuta Bedrock Hardcore con auto-reset del mundo al morir un jugador."
@@ -165,6 +217,11 @@ def main() -> int:
         type=int,
         default=0,
         help="Límite de resets antes de salir (0 = ilimitado, útil para pruebas).",
+    )
+    parser.add_argument(
+        "--sync-stats-only",
+        action="store_true",
+        help="Sincroniza backups/hardcore_stats.json y serverStats.js sin arrancar el servidor.",
     )
     parser.add_argument(
         "--exe",
@@ -184,6 +241,11 @@ def main() -> int:
     backups_dir = args.backups_dir.resolve()
     world_dir = server_dir / "worlds" / args.world_name
 
+    if args.sync_stats_only:
+        total = sync_resets_counter(server_dir, backups_dir, increment=False)
+        print(f"[WATCHDOG] Contador histórico de muertes/reinicios sincronizado: {total}", flush=True)
+        return 0
+
     cmd = resolve_server_command(server_dir, args.exe) + list(args.exe_arg)
 
     if not args.exe and not Path(cmd[0]).is_file():
@@ -192,11 +254,13 @@ def main() -> int:
 
     resets_done = 0
     while True:
+        total_resets = sync_resets_counter(server_dir, backups_dir, increment=False)
         bootstrap_world_and_patch(cmd, server_dir, world_dir, world_config_dir)
 
         print(
             f"[WATCHDOG] Iniciando servidor Hardcore "
-            f"(auto-reset={'OFF' if args.no_reset else 'ON'}, delay={args.reset_delay}s)...",
+            f"(auto-reset={'OFF' if args.no_reset else 'ON'}, delay={args.reset_delay}s, "
+            f"muertes_historicas={total_resets})...",
             flush=True,
         )
         proc = subprocess.Popen(
@@ -267,6 +331,8 @@ def main() -> int:
 
         if reset_event.is_set() and not args.no_reset:
             archive_and_wipe_world(world_dir, backups_dir, args.world_name, dead_player_holder[0])
+            new_total = sync_resets_counter(server_dir, backups_dir, increment=True)
+            print(f"[WATCHDOG] Contador histórico actualizado: {new_total} muerte(s)/reinicio(s).", flush=True)
             resets_done += 1
             if args.max_resets > 0 and resets_done >= args.max_resets:
                 print(f"[WATCHDOG] Límite de resets alcanzado ({resets_done}). Saliendo.", flush=True)

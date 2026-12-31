@@ -4,6 +4,9 @@ Configuración completa, lista para desplegar en **Ubuntu**, de un **Minecraft B
 - **Panel visual superpuesto compacto** (sin desbordamiento y con **2x Shift** para expandir u ocultar).
 - **27 objetivos secuenciales 1 a 1**: **15 Fundamentos Comunes** + **4 Bosses ordenados por accesibilidad/dificultad** (12 pasos).
 - **Contador nativo de días sobrevividos (`Día X`)** usando `world.getDay() + 1` (100% compatible con Logros; se reinicia a `Día 1` en cada reset).
+- **Contador de muertes/reinicios histórico** desde la instalación del servidor (sincronizado automáticamente desde `backups/fallen_runs/` y `backups/hardcore_stats.json`).
+- **Coordenadas `X Y Z` en tiempo real** en ambos paneles, e **iconos pixel-art de minerales disponibles según tu altura Y y dimensión** (`font/glyph_E0.png`) en el panel ampliado.
+- **Tiempo de juego activo** (`hc_playtime_seconds`): **solo cuenta cuando hay jugadores conectados**.
 - **Progreso 100% sincronizado en equipo** entre todos los jugadores conectados.
 - **Auto-reset del mundo al morir cualquier jugador** mediante `scripts/hardcore_watchdog.py` (con respaldo automático en `backups/fallen_runs/` y Logros activos en cada nueva partida).
 
@@ -15,13 +18,14 @@ Configuración completa, lista para desplegar en **Ubuntu**, de un **Minecraft B
 | :--- | :--- |
 | `setup_ubuntu.sh` | Instala dependencias, descarga la **última versión oficial Linux** de Mojang, instala los packs, genera el mundo inicial y activa Hardcore nativo (`IsHardcore=1`). |
 | `start_server.sh` | Lanza el servidor bajo el watchdog Hardcore (`--screen` y `--no-reset` opcionales). |
+| `update_packs.sh` | **Actualización segura de interfaz/packs**: actualiza BP, RP y el contador histórico de muertes **sin tocar ni borrar tu mundo actual**. |
 | `update_server.sh` | Respalda tu mundo y actualiza los binarios del servidor a la última versión sin perder progreso. |
 | `scripts/enable_hardcore.py` | Editor/verificador NBT Little-Endian nativo para `level.dat`. Activa `IsHardcore=1`, `Difficulty=3`, `GameType=0`, `commandsEnabled=0`, `cheatsEnabled=0` y verifica Logros. |
 | `scripts/hardcore_watchdog.py` | Watchdog multiplataforma (Ubuntu / Windows). Al morir un jugador, respalda el mundo caído, borra el mundo, genera uno nuevo virgen, activa `IsHardcore=1` + Logros y relanza el servidor. |
 | `server.properties` | Ajustes Vanilla Hardcore (`gamemode=survival`, `difficulty=hard`, `allow-cheats=false`, `texturepack-required=true`, `content-log-console-output-enabled=true`). |
 | `systemd/bedrock-hardcore.service` | Unidad `systemd` lista para dejar el servidor corriendo 24/7 en Ubuntu con auto-reset. |
 | `packs/hardcore_objectives_bp/` | **Behavior Pack** (Script API v2.1.0 estable, sin Beta APIs, sin trucos). |
-| `packs/hardcore_objectives_rp/` | **Resource Pack v1.0.4** (panel de ancho fijo `152px` con fuente `0.62`, `clips_children: true` y ajuste automático de texto). |
+| `packs/hardcore_objectives_rp/` | **Resource Pack v1.0.5** (panel fijo `152px`, fuente `0.62`, `clips_children: true` y fuente pixel-art `font/glyph_E0.png` con iconos de minerales, calavera y reloj). |
 | `world_config/` | Vinculación automática de `world_behavior_packs.json` y `world_resource_packs.json`. |
 | `tests/` | Suite automatizada (`test_enable_hardcore.py`, `test_watchdog.py`, `test_progression.mjs`, `validate_project.py`). |
 
@@ -102,6 +106,19 @@ sudo cp systemd/bedrock-hardcore.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now bedrock-hardcore
 sudo journalctl -u bedrock-hardcore -f
+```
+
+---
+
+## Actualizar solo la interfaz en Ubuntu (SIN borrar el mundo)
+
+```bash
+git pull
+chmod +x update_packs.sh
+# Detén el servidor, actualiza packs y vuelve a arrancar:
+sudo systemctl stop bedrock-hardcore   # o 'stop' en screen
+./update_packs.sh
+sudo systemctl start bedrock-hardcore  # o ./start_server.sh --screen
 ```
 
 ---

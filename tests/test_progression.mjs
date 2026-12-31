@@ -26,6 +26,12 @@ import {
   formatMenuBody,
   getNextHudMode
 } from "../packs/hardcore_objectives_bp/scripts/hudFormatter.js";
+import {
+  GLYPHS,
+  formatOreIconsLine,
+  formatPlaytime,
+  getOresAtPosition
+} from "../packs/hardcore_objectives_bp/scripts/oreGuide.js";
 
 function assertStepBlocksLaterBosses(stepIndex) {
   const current = getCurrentObjective(stepIndex);
@@ -69,12 +75,24 @@ function assertVisibilityInvariant(stepIndex) {
   }
 }
 
+function visualLength(line) {
+  const clean = line.replace(/§[0-9a-fl-or]/gi, "");
+  let len = 0;
+  for (const ch of clean) {
+    const code = ch.codePointAt(0);
+    // Los glifos pixel-art PUA se cuentan como 2 chars en el peor caso
+    len += code >= 0xe000 && code <= 0xe0ff ? 2 : 1;
+  }
+  return len;
+}
+
 function assertWidthAndNoPercent(label, payload) {
   for (const rawLine of payload.split("\n")) {
     const visible = rawLine.replace(/§[0-9a-fl-or]/gi, "");
+    const vLen = visualLength(rawLine);
     assert.ok(
-      visible.length <= 27,
-      `Línea demasiado larga (${visible.length} > 27) en ${label}: "${visible}"`
+      vLen <= 27,
+      `Línea demasiado larga (${vLen} > 27) en ${label}: "${visible}"`
     );
     assert.ok(!visible.includes("%"), `No usar '%' en ${label}: "${visible}"`);
   }
@@ -238,23 +256,39 @@ for (const testCase of stepSnapshots) {
     : evaluateObjectiveProgress(obj, testCase.fail);
 
   const shortTitle = obj.isBoss ? obj.title.replace(/^BOSS \d+\/4:\s*/, "BOSS ") : obj.title;
-  const compactHud = formatHudPanelPayload(testCase.step, sampleProgress, "", "compact", 42);
-  const expandedHud = formatHudPanelPayload(testCase.step, sampleProgress, "", "expanded", 42);
+  const fullStats = {
+    dayNumber: 42,
+    playtimeSeconds: 14 * 3600 + 32 * 60,
+    resetsCount: 7,
+    coords: { x: -1240, y: 12, z: 2380, dimensionId: "minecraft:overworld" }
+  };
+  const compactHud = formatHudPanelPayload(testCase.step, sampleProgress, "", "compact", fullStats);
+  const expandedHud = formatHudPanelPayload(testCase.step, sampleProgress, "", "expanded", fullStats);
 
-  assert.ok(compactHud.includes(shortTitle), `Falta título en compacto paso ${testCase.step}`);
-  assert.ok(expandedHud.includes(shortTitle), `Falta título en expandido paso ${testCase.step}`);
-  assert.ok(compactHud.includes("Día 42"), `Falta contador de días en compacto paso ${testCase.step}`);
-  assert.ok(expandedHud.includes("Día 42"), `Falta contador de días en expandido paso ${testCase.step}`);
+  const plainCompact = compactHud.replace(/§[0-9a-fl-or]/gi, "");
+  const plainExpanded = expandedHud.replace(/§[0-9a-fl-or]/gi, "");
+  assert.ok(plainCompact.includes(shortTitle), `Falta título en compacto paso ${testCase.step}`);
+  assert.ok(plainExpanded.includes(shortTitle), `Falta título en expandido paso ${testCase.step}`);
+  assert.ok(plainCompact.includes("D42"), `Falta día en compacto paso ${testCase.step}`);
+  assert.ok(plainExpanded.includes("Día 42"), `Falta día en expandido paso ${testCase.step}`);
+  assert.ok(plainCompact.includes("XYZ -1240 12 2380"), "Compacto debe mostrar XYZ");
+  assert.ok(plainExpanded.includes("XYZ -1240 12 2380"), "Expandido debe mostrar XYZ");
+  assert.ok(plainCompact.includes("14h 32m"), "Compacto debe mostrar tiempo de juego");
+  assert.ok(plainExpanded.includes("14h 32m"), "Expandido debe mostrar tiempo de juego");
+  assert.ok(plainCompact.includes(`${GLYPHS.SKULL}`), "Compacto debe mostrar icono de muertes");
+  assert.ok(plainExpanded.includes("Muertes: 7"), "Expandido debe mostrar muertes/reinicios");
+  assert.ok(!plainCompact.includes("Min:"), "Compacto NO debe mostrar iconos de minerales");
+  assert.ok(plainExpanded.includes("Min:") && plainExpanded.includes(GLYPHS.DIAMOND), "Expandido debe mostrar iconos de minerales");
   assert.ok(
-    compactHud.split("\n").length <= 6,
-    `Modo compacto demasiado alto (${compactHud.split("\n").length} > 6) en paso ${testCase.step}`
+    compactHud.split("\n").length <= 8,
+    `Modo compacto demasiado alto (${compactHud.split("\n").length} > 8) en paso ${testCase.step}`
   );
   assertWidthAndNoPercent(`paso ${testCase.step} [compact]`, compactHud);
   assertWidthAndNoPercent(`paso ${testCase.step} [expanded]`, expandedHud);
 
-  const titleCmd = formatHudTitleCommand(testCase.step, sampleProgress, "", "compact", 1);
+  const titleCmd = formatHudTitleCommand(testCase.step, sampleProgress, "", "compact", fullStats);
   assert.ok(titleCmd.startsWith(HUD_TITLE_PREFIX));
-  assert.ok(titleCmd.includes("Día 1"));
+  assert.ok(titleCmd.includes("D42"));
   assert.ok(formatActionBarText(testCase.step, sampleProgress).includes(shortTitle));
   assert.ok(formatMenuBody(testCase.step, sampleProgress).includes(shortTitle));
   assert.ok(formatBossesSummaryBody(testCase.step).includes("Guardián Anciano"));
@@ -269,19 +303,51 @@ assert.equal(getPhasesSummary(27).filter((p) => p.status === "completed").length
 
 const victoryCompact = formatHudPanelPayload(27, { completed: true, progressText: "", ratio: 1 }, "", "compact", 42);
 const victoryExpanded = formatHudPanelPayload(27, { completed: true, progressText: "", ratio: 1 }, "", "expanded", 42);
-assert.ok(victoryCompact.includes("HARDCORE GANADO") && victoryCompact.includes("Día 42"));
+assert.ok(victoryCompact.includes("HARDCORE GANADO") && victoryCompact.includes("D42"));
 assert.ok(victoryExpanded.includes("Día 42"));
 assertWidthAndNoPercent("victory [compact]", victoryCompact);
 assertWidthAndNoPercent("victory [expanded]", victoryExpanded);
 
-// Celebración y muerte Hardcore con días
+// Celebración y muerte Hardcore con días y contador de muertes
 const celebHud = formatHudPanelPayload(18, { completed: false, progressText: "", ratio: 0 }, "BOSS 1/4: Guardián Anciano DERROTADO!", "compact", 15);
 assert.ok(celebHud.includes("PASO COMPLETADO") && celebHud.includes("Día 15"));
 assertWidthAndNoPercent("celebration", celebHud);
 
-const deathHud = formatDeathResetPayload("Mer Hel8775", 12);
-assert.ok(deathHud.includes("MUERTE HARDCORE") && deathHud.includes("Día 12"));
+const deathHud = formatDeathResetPayload("Mer Hel8775", 12, 4);
+assert.ok(deathHud.includes("MUERTE HARDCORE") && deathHud.includes("Día 12") && deathHud.includes("Muertes: 4"));
 assertWidthAndNoPercent("death", deathHud);
+
+// Tiempo de juego activo
+assert.equal(formatPlaytime(0), "0m 00s");
+assert.equal(formatPlaytime(65), "1m 05s");
+assert.equal(formatPlaytime(3599), "59m 59s");
+assert.equal(formatPlaytime(3600), "1h 00m");
+assert.equal(formatPlaytime(14 * 3600 + 32 * 60 + 19), "14h 32m");
+
+// Guía de minerales por altura Y y dimensión
+assert.deepEqual(
+  getOresAtPosition("minecraft:overworld", 120).map((o) => o.id),
+  ["coal", "iron", "emerald"]
+);
+assert.deepEqual(
+  getOresAtPosition("minecraft:overworld", 48).map((o) => o.id),
+  ["coal", "copper", "iron", "lapis", "emerald"]
+);
+assert.deepEqual(
+  getOresAtPosition("minecraft:overworld", 10).map((o) => o.id),
+  ["coal", "copper", "iron", "gold", "lapis", "redstone", "diamond", "emerald"]
+);
+assert.deepEqual(
+  getOresAtPosition("minecraft:overworld", -58).map((o) => o.id),
+  ["iron", "gold", "lapis", "redstone", "diamond"]
+);
+const nether15 = getOresAtPosition("minecraft:nether", 15);
+assert.deepEqual(nether15.map((o) => o.id), ["quartz", "nether_gold", "ancient_debris"]);
+assert.equal(nether15.find((o) => o.id === "ancient_debris").isSweetSpot, true);
+assert.ok(formatOreIconsLine("minecraft:nether", 15).includes(`${GLYPHS.DEBRIS}§6★`));
+assert.equal(getOresAtPosition("minecraft:nether", 80).find((o) => o.id === "ancient_debris").isSweetSpot, false);
+assert.deepEqual(getOresAtPosition("minecraft:the_end", 64), []);
+assert.ok(formatOreIconsLine("minecraft:the_end", 64).includes("Ninguno"));
 
 // Modos HUD y detector Doble Agacharse
 assert.deepEqual(HUD_MODES, ["compact", "expanded", "hidden"]);
@@ -307,4 +373,4 @@ assert.equal(ds.triggered, false);
 ds = detectDoubleSneak(ds.state, 138);
 assert.equal(ds.triggered, true);
 
-console.log("[OK] test_progression.mjs: TODOS LOS TESTS PASARON (27/27 objetivos, contador de Días, sync equipo, muerte Hardcore, <=27 chars)");
+console.log("[OK] test_progression.mjs: TODOS LOS TESTS PASARON (27/27 objetivos, XYZ+minerales, tiempo, muertes, <=27 chars)");

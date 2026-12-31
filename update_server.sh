@@ -55,6 +55,12 @@ mkdir -p "${WORLD_DIR}"
 cp -f "${ROOT_DIR}/world_config/world_behavior_packs.json" "${WORLD_DIR}/world_behavior_packs.json"
 cp -f "${ROOT_DIR}/world_config/world_resource_packs.json" "${WORLD_DIR}/world_resource_packs.json"
 
+python3 "${ROOT_DIR}/scripts/hardcore_watchdog.py" \
+    --sync-stats-only \
+    --server-dir "${SERVER_DIR}" \
+    --world-name "${WORLD_NAME}" \
+    --backups-dir "${ROOT_DIR}/backups/fallen_runs"
+
 if [[ -f "${WORLD_DIR}/level.dat" ]]; then
     python3 "${ROOT_DIR}/scripts/enable_hardcore.py" --verify "${WORLD_DIR}/level.dat"
 fi

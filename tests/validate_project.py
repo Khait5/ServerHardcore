@@ -122,7 +122,18 @@ def main() -> int:
     assert (ROOT / "packs" / "hardcore_objectives_rp" / "textures" / "ui" / "hc_hud_bg.png").is_file()
     print(f"[OK] Todas las texturas e iconos existen ({len(icon_refs)} referencias + pack_icons + bg)")
 
-    # 7. Verificar que objectives.js no importa @minecraft/server
+    # 7. Verificar glyph_E0.png (256x256 RGBA) y update_packs.sh no destructivo
+    glyph_path = ROOT / "packs" / "hardcore_objectives_rp" / "font" / "glyph_E0.png"
+    assert glyph_path.is_file(), "Falta packs/hardcore_objectives_rp/font/glyph_E0.png"
+    from PIL import Image
+    with Image.open(glyph_path) as gim:
+        assert gim.size == (256, 256), f"glyph_E0.png debe ser 256x256, es {gim.size}"
+        assert gim.mode == "RGBA", f"glyph_E0.png debe ser RGBA, es {gim.mode}"
+    update_packs = (ROOT / "update_packs.sh").read_text(encoding="utf-8")
+    assert "rm -rf \"${WORLD_DIR}\"" not in update_packs and "rm -rf \"${SERVER_DIR}/worlds" not in update_packs
+    print("[OK] glyph_E0.png (256x256 RGBA) y update_packs.sh seguro verificados")
+
+    # 8. Verificar que objectives.js no importa @minecraft/server
     obj_src = (ROOT / "packs" / "hardcore_objectives_bp" / "scripts" / "objectives.js").read_text(
         encoding="utf-8"
     )

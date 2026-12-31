@@ -1,5 +1,5 @@
 // Formateador puro de textos para el Panel Superpuesto HUD (compact / expanded / hidden)
-// Diseñado para caja de ancho fijo (<= 26 chars visibles por línea) sin desbordamiento.
+// Diseñado para caja de ancho fijo (152px, <= 27 chars visuales por línea) sin desbordamiento.
 
 import {
   OBJECTIVES,
@@ -10,6 +10,7 @@ import {
   getPhasesSummary,
   getVisibleObjectiveList
 } from "./objectives.js";
+import { GLYPHS, formatOreIconsLine, formatPlaytime } from "./oreGuide.js";
 
 export const HUD_TITLE_PREFIX = "hc_hud:";
 export const HUD_MODES = ["compact", "expanded", "hidden"];
@@ -88,13 +89,44 @@ export function buildProgressBar(ratio, length = 8) {
   return `§a${"█".repeat(filled)}§8${"░".repeat(empty)}`;
 }
 
-export function formatDeathResetPayload(deadPlayerName, dayNumber = 1) {
+function normalizeHudStats(statsOrDay) {
+  if (typeof statsOrDay === "number") {
+    return {
+      dayNumber: Math.max(1, Math.floor(statsOrDay || 1)),
+      playtimeSeconds: 0,
+      resetsCount: 0,
+      coords: null
+    };
+  }
+  const s = statsOrDay && typeof statsOrDay === "object" ? statsOrDay : {};
+  return {
+    dayNumber: Math.max(1, Math.floor(Number(s.dayNumber) || 1)),
+    playtimeSeconds: Math.max(0, Math.floor(Number(s.playtimeSeconds) || 0)),
+    resetsCount: Math.max(0, Math.floor(Number(s.resetsCount) || 0)),
+    coords:
+      s.coords &&
+      typeof s.coords.x === "number" &&
+      typeof s.coords.y === "number" &&
+      typeof s.coords.z === "number"
+        ? {
+            x: Math.floor(s.coords.x),
+            y: Math.floor(s.coords.y),
+            z: Math.floor(s.coords.z),
+            dimensionId: s.coords.dimensionId || "minecraft:overworld"
+          }
+        : null
+  };
+}
+
+export function formatDeathResetPayload(deadPlayerName, dayNumber = 1, resetsCount = 1) {
   const safeName = String(deadPlayerName || "Un jugador").slice(0, 18);
   const safeDay = Math.max(1, Math.floor(Number(dayNumber) || 1));
+  const safeResets = Math.max(1, Math.floor(Number(resetsCount) || 1));
   return [
     "§4§l☠ MUERTE HARDCORE",
     `§c${safeName}`,
     `§7Caído en el §6Día ${safeDay}`,
+    `§f${GLYPHS.SKULL} §cMuertes: ${safeResets}`,
     "§eReiniciando mundo..."
   ].join("\n");
 }
@@ -108,13 +140,16 @@ export function formatHudPanelPayload(
   progressInfo,
   celebrationText = "",
   mode = "compact",
-  dayNumber = 1
+  statsOrDay = 1
 ) {
   if (mode === "hidden") {
     return "";
   }
 
-  const safeDay = Math.max(1, Math.floor(Number(dayNumber) || 1));
+  const stats = normalizeHudStats(statsOrDay);
+  const safeDay = stats.dayNumber;
+  const playtime = formatPlaytime(stats.playtimeSeconds);
+  const resets = stats.resetsCount;
 
   if (celebrationText) {
     const out = ["§l§6✦ PASO COMPLETADO"];
@@ -131,8 +166,15 @@ export function formatHudPanelPayload(
     const phases = getPhasesSummary(stepIndex);
     const lines = [
       `§l§c❤ HARDCORE §8| §6Día ${safeDay}`,
-      "§8────────────────────"
+      `§f${GLYPHS.CLOCK} §b${playtime} §8· §f${GLYPHS.SKULL} §cMuertes: ${resets}`
     ];
+
+    if (stats.coords) {
+      lines.push(`§7XYZ §f${stats.coords.x} ${stats.coords.y} ${stats.coords.z}`);
+      lines.push(formatOreIconsLine(stats.coords.dimensionId, stats.coords.y));
+    }
+
+    lines.push("§8────────────────────");
 
     for (const phase of phases) {
       let badge = "§8·";
@@ -159,7 +201,6 @@ export function formatHudPanelPayload(
     const header = phase.isBossPhase ? `B${phase.id}: ${phase.shortName}` : "Fase Base";
     lines.push(`§e${header} §8[${current.phaseStep}/${current.phaseTotal}]`);
 
-    // Compactar completados previos cuando la fase es larga (ej. Fundamentos)
     const doneItems = phaseItems.filter((x) => x.status === "completed");
     if (phaseItems.length > 4 && doneItems.length > 0) {
       const firstNum = doneItems[0].index + 1;
@@ -206,13 +247,19 @@ export function formatHudPanelPayload(
     return lines.join("\n");
   }
 
-  // Modo compacto por defecto (ultracompacto, 4-6 líneas máx.)
+  // Modo compacto por defecto (sin iconos de minerales)
+  const compactStatsLine = `§f${GLYPHS.CLOCK} §b${playtime} §8· §f${GLYPHS.SKULL} §c${resets} §8· §6D${safeDay}`;
   if (!current) {
-    return [
+    const out = [
       "§l§6★ HARDCORE GANADO",
-      "§a4/4 Bosses derrotados",
-      `§6Día ${safeDay} §8· ${TOTAL_OBJECTIVES}/${TOTAL_OBJECTIVES} · 2x Shift`
-    ].join("\n");
+      "§a4/4 Bosses derrotados"
+    ];
+    if (stats.coords) {
+      out.push(`§7XYZ §f${stats.coords.x} ${stats.coords.y} ${stats.coords.z}`);
+    }
+    out.push(compactStatsLine);
+    out.push(`§8${TOTAL_OBJECTIVES}/${TOTAL_OBJECTIVES} · 2x Shift`);
+    return out.join("\n");
   }
 
   const phase = getPhaseById(current.phase);
@@ -239,7 +286,11 @@ export function formatHudPanelPayload(
     }
   }
 
-  compactLines.push(`§6Día ${safeDay} §8· ${current.index + 1}/${TOTAL_OBJECTIVES} · 2x Shift`);
+  if (stats.coords) {
+    compactLines.push(`§7XYZ §f${stats.coords.x} ${stats.coords.y} ${stats.coords.z}`);
+  }
+  compactLines.push(compactStatsLine);
+  compactLines.push(`§8${current.index + 1}/${TOTAL_OBJECTIVES} · 2x Shift`);
   return compactLines.join("\n");
 }
 
@@ -248,9 +299,9 @@ export function formatHudTitleCommand(
   progressInfo,
   celebrationText = "",
   mode = "compact",
-  dayNumber = 1
+  statsOrDay = 1
 ) {
-  return `${HUD_TITLE_PREFIX}${formatHudPanelPayload(stepIndex, progressInfo, celebrationText, mode, dayNumber)}`;
+  return `${HUD_TITLE_PREFIX}${formatHudPanelPayload(stepIndex, progressInfo, celebrationText, mode, statsOrDay)}`;
 }
 
 export function formatActionBarText(stepIndex, progressInfo) {
